@@ -1,0 +1,57 @@
+# Raw data: never committed; recreate with scripts/download_data.py
+data/*
+!data/.gitkeep
+
+# Large binary / array / model files anywhere in the repo
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.parquet
+*.feather
+*.arrow
+*.pkl
+*.pickle
+*.pt
+*.pth
+*.ckpt
+*.mat
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.gz
+*.bz2
+*.xz
+*.7z
+*.csv.gz
+*.sqlite
+*.db
+
+# Scratch outputs
+results/raw/
+results/cache/
+tmp/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# Jupyter / Kaggle
+.ipynb_checkpoints/
+/kaggle/
+
+# Brian2 / build caches
+brian_output/
+output/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
