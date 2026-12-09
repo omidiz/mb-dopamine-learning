@@ -1,7 +1,8 @@
 # Pinned dependencies. Versions chosen to support Python >= 3.11 (Kaggle image
 # Python version to be confirmed on first run and recorded in research_log.md).
-# The spiking simulator (e.g. brian2 or torch) is added once the preprints'
-# methods are read; see notes/decisions.md (D-002).
+# torch is NOT pinned: use the CUDA build preinstalled in the Kaggle image (its
+# version is recorded per job in results/<job>/run_meta.json); see D-005.
+# The spiking simulator choice is still open; see notes/decisions.md (D-002).
 numpy==2.4.6
 scipy==1.17.1
 pandas==3.1.2
@@ -12,4 +13,5 @@ statsmodels==0.15.0
 requests==2.34.2
 tqdm==4.70.1
 pyyaml==6.0.4
+threadpoolctl==3.8.0
 pytest==9.2.0

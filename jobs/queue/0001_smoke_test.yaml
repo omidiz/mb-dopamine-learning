@@ -1,0 +1,9 @@
+id: 0001_smoke_test
+description: >
+  Check the Kaggle pipeline end to end: all CPU cores via parallel_map
+  (parallel == serial), GPU vs CPU timing for a batched LIF benchmark, and
+  pushing results back to GitHub. Random benchmark networks; not research data.
+command: python scripts/smoke_test.py --seed {seed} --out {out}
+seed: 0
+timeout_min: 30
+needs_gpu: false

@@ -52,9 +52,12 @@ association, and are the deciding assumptions physiologically justified?
    trials / seeds) whenever parameters are added or fitted.
 5. **End of each work phase:** update `notes/research_log.md` (what was done,
    results with numbers, open questions, next step), then commit and push.
-6. **Language:** explain reasoning and results to the user in **Persian**; keep
+6. **Compute on Kaggle:** run real computation (simulations, sweeps, fits) as
+   Kaggle jobs (see "Compute workflow"), not in the Claude Code container.
+   Locally run only unit tests and tiny checks.
+7. **Language:** explain reasoning and results to the user in **Persian**; keep
    code, comments, notes and commit messages in **English**.
-7. Git authorship comes from the `GIT_*` environment variables (Hossein Omidi).
+8. Git authorship comes from the `GIT_*` environment variables (Hossein Omidi).
    No AI attribution (`Co-Authored-By`, "Generated with …", etc.) in commits or
    PRs. Never use `--no-verify` and never change `core.hooksPath`.
 
@@ -66,12 +69,17 @@ association, and are the deciding assumptions physiologically justified?
 ├── README.md
 ├── requirements.txt     # pinned Python dependencies
 ├── data/                # raw downloads (gitignored); recreate with scripts/download_data.py
+├── jobs/
+│   ├── queue/           # job specs waiting to run on Kaggle (*.yaml)
+│   └── done/            # finished job specs with status
 ├── scripts/             # runnable entry points (download, simulate, analyse, plot)
-│   └── download_data.py
-├── src/mbrecon/         # importable library code (model, connectome loading, nulls, metrics)
+│   ├── download_data.py
+│   ├── kaggle_run.py    # job runner used by the Kaggle notebook (runs, commits, pushes)
+│   └── smoke_test.py    # pipeline / hardware check
+├── src/mbrecon/         # importable library code (compute.py: CPU/GPU helpers, repro.py: seeds/metadata)
 ├── tests/               # pytest unit tests for src/ (config: pytest.ini)
-├── notebooks/           # Kaggle / exploratory notebooks (thin: call scripts/ and src/)
-├── results/             # small result files (csv/json) that are committed
+├── notebooks/           # kaggle_runner.ipynb (runs the job queue on Kaggle)
+├── results/             # results/<job_id>/: outputs, log, run_meta.json (committed, small files only)
 │   └── figures/         # final figures (png/pdf/svg)
 ├── notes/
 │   ├── lit_review.md    # verified references + per-paper notes
@@ -98,24 +106,60 @@ python scripts/download_data.py --data-dir data      # fetch raw data (see sourc
 pytest -q
 ```
 
-### On Kaggle (Notebooks) — the main compute
+### Compute workflow: all real computation runs on Kaggle, not in Claude Code
 
-1. New notebook → Settings: **Internet on**; GPU/CPU as needed.
-2. If the repo is private, store a GitHub token as a Kaggle Secret (e.g.
-   `GITHUB_TOKEN`) and read it with `kaggle_secrets.UserSecretsClient`.
-3. In the first cell:
+To save Claude Code usage, simulations, sweeps and analyses run in a Kaggle
+notebook (4 CPU cores + GPU). Claude Code only writes code, runs unit tests on
+tiny inputs, queues jobs and reads results.
 
-```bash
-git clone https://github.com/omidiz/mb-dopamine-learning.git /kaggle/working/mb-dopamine-learning
-cd /kaggle/working/mb-dopamine-learning && pip install -q -r requirements.txt
-python --version   # record in research_log.md; pins assume Python >= 3.11
-python scripts/download_data.py --data-dir /kaggle/working/data
-```
+1. **Claude writes a job** `jobs/queue/<NNNN_short_name>.yaml` (id = file stem,
+   unique, never reused) and commits + pushes it:
+   ```yaml
+   id: 0002_reproduce_paperA
+   description: what and why
+   command: python scripts/<script>.py --seed {seed} --data-dir {data_dir} --out {out}
+   seed: 0
+   timeout_min: 120
+   needs_gpu: false
+   ```
+   Placeholders: `{out}` = `results/<id>`, `{data_dir}`, `{seed}`, `{n_workers}`, `{device}`.
+   Split long sweeps into several jobs so each finished job is saved.
+2. **User runs** `notebooks/kaggle_runner.ipynb` on Kaggle (Run All, or Save
+   Version → Save & Run All to run in the background). It clones the branch,
+   installs `requirements.txt` and runs `scripts/kaggle_run.py`, which for each
+   queued job: runs it with live output, saves `results/<id>/log.txt`,
+   `run_meta.json` (command, seed, status, runtime, git commit, Python,
+   CPU/GPU, Kaggle run type) and `pip_freeze.txt`, moves the job to
+   `jobs/done/` with its status, then commits and pushes right away.
+3. **Claude reads results** with `git pull` (`results/<id>/`, `jobs/done/`) and
+   records them in `notes/research_log.md` with the exact command from
+   `run_meta.json`.
 
-4. Run experiment scripts with `PYTHONPATH=src python scripts/<name>.py --seed <n> --data-dir /kaggle/working/data --out results/...`.
-5. Download the small result files / figures (or commit them from the notebook)
-   and record the exact command, Kaggle image/Python version and runtime in
-   `notes/research_log.md`.
+One-time Kaggle setup (details in the notebook's first cell): Internet on, GPU
+accelerator, and a Kaggle Secret `GITHUB_TOKEN` = fine-grained GitHub token for
+this repo only with *Contents: Read and write*. The token is passed to git as
+an HTTP header in environment variables: never written to disk or logs, and
+removed from the jobs' environment. Commits from Kaggle are authored as
+Hossein Omidi (noreply address).
 
-Kaggle notes: `/kaggle/working` is the only persistent output folder;
-sessions time out, so long sweeps must write partial results and be resumable.
+### Writing scripts so they use the hardware fully
+
+Every job script takes `--seed` and `--out` (and `--data-dir` if it reads data)
+and uses `src/mbrecon/compute.py`:
+- **Many independent runs** (seeds, conditions, null-model shuffles):
+  `parallel_map(fn, tasks)` runs them on all cores (`MB_N_WORKERS`, 4 on
+  Kaggle), one BLAS/torch thread per worker, results in task order. Give each
+  task a seed from `spawn_seeds(base_seed, n)` so results do not depend on
+  scheduling. `fn` must be a module-level function.
+- **Large vectorised simulations**: write them in torch with a batch dimension
+  (trials x seeds x conditions) on `get_device()` (GPU if present, else CPU with
+  all cores). An explicit `MB_DEVICE=cuda` with no GPU raises an error; there is
+  no silent fallback.
+- Save results with `mbrecon.repro.run_metadata(seed, args)`. Files over 50 MB
+  are not committed (listed in `run_meta.json`); write compact summaries
+  (json/csv) and figures to `--out`.
+- `scripts/smoke_test.py` (job `0001_smoke_test`) checks the pipeline: CPU
+  speed-up with parallel == serial results, and GPU vs CPU timing.
+
+Kaggle notes: sessions have a time limit, so set `TIME_BUDGET_H` in the
+notebook below it; jobs that would not finish in the budget stay queued.
